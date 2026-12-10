@@ -7,12 +7,20 @@ SECTION_MAX = 200    # longer sections are split with the fixed method
 
 
 def chunk_fixed(lines, size=FIXED_SIZE, overlap=FIXED_OVERLAP):
-    """Strategy 1: fixed-size word windows that overlap."""
-    words = " ".join(lines).split()
+    """Strategy 1: fixed-size word windows that overlap, labelled with the section they start in."""
+    words, word_sections = [], []
+    section = "0"
+    for line in lines:
+        if HEADING.match(line):
+            section = line.split()[0].rstrip(".")
+        for word in line.split():
+            words.append(word)
+            word_sections.append(section)
+
     step = size - overlap
     chunks = []
     for start in range(0, len(words), step):
-        chunks.append(" ".join(words[start:start + size]))
+        chunks.append({"section": word_sections[start], "text": " ".join(words[start:start + size])})
         if start + size >= len(words):
             break
     return chunks
@@ -41,7 +49,7 @@ def chunk_by_section(lines, max_words=SECTION_MAX):
     for section in sections:
         word_count = len(" ".join(section["lines"]).split())
         if word_count > max_words:
-            pieces = chunk_fixed(section["lines"], size=max_words)
+            pieces = [piece["text"] for piece in chunk_fixed(section["lines"], size=max_words)]
         else:
             pieces = ["\n".join(section["lines"])]
         for piece in pieces:
@@ -59,5 +67,5 @@ if __name__ == "__main__":
 
     example = chunk_by_section(extract_text(DOCS_DIR / "02_Refunds_Credits_Billing_Adjustments_Policy.pdf"))
     for chunk in example:
-        if chunk["section"] == "2.1":
-            print(f"\n--- Refunds policy, section 2.1 ---\n{chunk['text']}")
+        if chunk["section"] == "2.2":
+            print(f"\n--- Refunds policy, section 2.2 ---\n{chunk['text']}")
