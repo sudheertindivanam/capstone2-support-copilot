@@ -58,6 +58,10 @@ def hybrid_search(question, model="nomic", strategy="section", k=5, include_arch
     return [{**chunks[chunk_id], "score": scores[chunk_id]} for chunk_id in best]
 
 
+def search(question, k=5, include_archived=False):
+    """The copilot's default search, chosen by measurement in Step 5."""
+    return vector_search(question, model="qwen", strategy="section", k=k, include_archived=include_archived)
+
 def show(label, hits):
     print(f"\n{label}")
     for hit in hits:
