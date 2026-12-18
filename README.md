@@ -46,6 +46,14 @@ Requires: Docker with Docker Compose, Python 3.10+.
 ```
    Expected result: `ALL CHECKS PASSED`.
 
+6. Build the document index (Ollama running, `OLLAMA_URL` set in `.env`):
+   ```bash
+   docker exec -i capstone2-db psql -U copilot -d support_copilot < sql/chunks_ddl.sql
+   python src/build_chunks.py
+   python src/index_chunks.py
+   python src/search.py "Can a customer get a refund 40 days after purchase?"
+   ```
+
 ## Project structure
 
 | Path | Contents |
@@ -60,7 +68,7 @@ Requires: Docker with Docker Compose, Python 3.10+.
 - [x] Step 1: Database set up and structured data loaded
 - [x] Step 2: Statement of Work and project plan
 - [x] Step 3: Document ingestion and chunking
-- [ ] Step 4: Embeddings and hybrid search
+- [x] Step 4: Embeddings and hybrid search
 - [ ] Step 5: Reranking and retrieval evaluation
 - [ ] Step 6: Customer lookup and PII masking
 - [ ] Step 7: Grounded answers with citations and decision states
