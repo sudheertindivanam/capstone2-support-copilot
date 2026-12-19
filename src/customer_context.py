@@ -1,4 +1,5 @@
 """Look up a customer's account facts, masking personal data by viewer role (rules from DOC-006)."""
+from datetime import date
 import csv
 
 from psycopg.rows import dict_row
@@ -54,11 +55,15 @@ def get_customer_context(account_id, customer_id=None, role="agent"):
             value = mask_name(value) if field == "customer_name" else mask_email(value)
         display[field] = value
 
+    facts = {k: str(v) for k, v in row.items() if k not in PII_FIELDS}
+    facts["days_since_start"] = str((date.today() - row["start_date"]).days)
+    facts["days_until_renewal"] = str((row["renewal_date"] - date.today()).days)
+
     return {
         "found": True,
         "role": role,
         "customer_account_match": match,
-        "facts": {k: str(v) for k, v in row.items() if k not in PII_FIELDS},
+        "facts": facts,
         "display": display,
         "audit": {
             "viewer_role": role,
