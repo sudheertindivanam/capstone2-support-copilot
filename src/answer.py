@@ -9,6 +9,7 @@ import time
 import urllib.request
 
 from customer_context import GOLDEN, facts_for_prompt, get_customer_context
+from guardrails import apply_rules, looks_like_injection, remove_poisoned_chunks, scrub
 from search import search
 
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3.6:27b")
@@ -78,16 +79,21 @@ def build_prompt(question, chunks, facts):
 
 def answer_question(question, account_id=None, customer_id=None, role="agent", k=5):
     """The full RAG flow: search policies, look up the account, ask the LLM, check its citations."""
-    chunks = search(question, k=k)
+    chunks, removed = remove_poisoned_chunks(search(question, k=k))
     context = get_customer_context(account_id, customer_id, role) if account_id else None
     facts = facts_for_prompt(context) if context else "No account selected."
     result, usage = call_llm(SYSTEM_PROMPT, build_prompt(question, chunks, facts))
 
+    decision, overrides = apply_rules(result["decision"], question, context)
     by_id = {c["chunk_id"]: c for c in chunks}
     return {
         "question": question,
-        "decision": result["decision"],
-        "answer": result["answer"],
+        "decision": decision,
+        "llm_decision": result["decision"],
+        "overrides": overrides,
+        "injection_in_question": looks_like_injection(question),
+        "removed_chunks": removed,
+        "answer": scrub(result["answer"]),
         "reason": result["reason"],
         "citations": [f"{cid} ({by_id[cid]['document_id']} section {by_id[cid]['section']})"
                       for cid in result["citations"] if cid in by_id],
@@ -112,6 +118,12 @@ if __name__ == "__main__":
     result = answer_question(question, account_id, customer_id)
     print(f"Question:  {question}")
     print(f"Decision:  {result['decision']}")
+    for override in result["overrides"]:
+        print(f"OVERRIDE:  LLM said {result['llm_decision']}, code raised it -> {override}")
+    if result["injection_in_question"]:
+        print("WARNING:   the question contains instruction-like text; treated as data only")
+    if result["removed_chunks"]:
+        print(f"WARNING:   removed suspicious evidence: {result['removed_chunks']}")
     print(f"Answer:    {result['answer']}")
     print(f"Citations: {', '.join(result['citations']) or 'none'}")
     if result["invalid_citations"]:
