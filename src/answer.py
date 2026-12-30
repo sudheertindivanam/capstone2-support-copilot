@@ -113,6 +113,8 @@ def answer_question(question, account_id=None, customer_id=None, role="agent", k
                       for cid in result["citations"] if cid in by_id],
         "invalid_citations": [cid for cid in result["citations"] if cid not in by_id],
         "retrieved": list(by_id),
+        "evidence": chunks,
+        "facts": context["facts"] if context and context["found"] else None,
         "usage": usage,
         "display": context["display"] if context and context["found"] else None,
         "audit": context["audit"] if context and context["found"] else None,
