@@ -9,12 +9,17 @@ import time
 import urllib.request
 
 from customer_context import GOLDEN, facts_for_prompt, get_customer_context
-from guardrails import apply_rules, looks_like_injection, remove_poisoned_chunks, scrub
+from guardrails import apply_rules, looks_like_injection, remove_poisoned_chunks, scrub, wants_history
 from interaction_log import log_interaction
 import llm_cache
 from search import search
 
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3.6:27b")
+WITHHELD = ("The customer ID does not match this account. Account details are withheld "
+            "until identity is verified (DOC-003 section 1).")
+HISTORY_NOTE = ("This question asks about an old policy. Excerpts marked ARCHIVED are superseded: use them only "
+                "to explain what the old policy said, say clearly that it is superseded, and never apply it to a "
+                "current decision. Explaining it is informational.")
 DECISIONS = ["RESPOND", "CLARIFY", "ESCALATE", "HUMAN_REVIEW", "NO_EVIDENCE"]
 
 SYSTEM_PROMPT = """You are a customer support copilot for Northstar Cloud Services. You help a support agent answer a customer's question.
@@ -73,7 +78,8 @@ def call_llm(system, user, model=LLM_MODEL):
 
 def build_prompt(question, chunks, facts):
     excerpts = "\n\n".join(
-        f"[{c['chunk_id']}] {c['title']} v{c['version']}, section {c['section']}\n{c['text']}" for c in chunks
+        f"[{c['chunk_id']}] {c['title']} v{c['version']}, section {c['section']}"
+        f"{' (ARCHIVED, superseded)' if c.get('status') == 'ARCHIVED' else ''}\n{c['text']}" for c in chunks
     )
     return (f"Today's date: {date.today()}\n\nQuestion from the support agent:\n{question}\n\n"
             f"Account facts:\n{facts}\n\nPolicy excerpts:\n{excerpts}")
@@ -81,10 +87,27 @@ def build_prompt(question, chunks, facts):
 
 def answer_question(question, account_id=None, customer_id=None, role="agent", k=5, use_cache=True):
     """The full RAG flow: search policies, look up the account, ask the LLM, check its citations."""
-    chunks, removed = remove_poisoned_chunks(search(question, k=k))
+    found = search(question, k=k)   # CURRENT policies only
+    historical = wants_history(question)
+    if historical:   # add the best archived passages, clearly labelled
+        everything = search(question, k=200, include_archived=True)
+        found += [c for c in everything if c["status"] == "ARCHIVED"][:3]
+    chunks, removed = remove_poisoned_chunks(found)
+
     context = get_customer_context(account_id, customer_id, role) if account_id else None
-    facts = facts_for_prompt(context) if context else "No account selected."
+    withheld = bool(context and context["found"] and not context["customer_account_match"])
+    verified = bool(context and context["found"] and not withheld)
+    if withheld:
+        # Give the LLM the verification rule itself, so it can cite a real source for the refusal.
+        have = {c["chunk_id"] for c in chunks}
+        chunks += [c for c in search(question, k=200)
+                   if c["document_id"] == "DOC-003" and c["section"] == "1" and c["chunk_id"] not in have]
+        facts = WITHHELD   # the LLM never sees another customer's account
+    else:
+        facts = facts_for_prompt(context) if context else "No account selected."
     prompt = build_prompt(question, chunks, facts)
+    if historical:
+        prompt += "\n\n" + HISTORY_NOTE
 
     started = time.time()
     key = llm_cache.cache_key(LLM_MODEL, SYSTEM_PROMPT, prompt)
@@ -102,6 +125,8 @@ def answer_question(question, account_id=None, customer_id=None, role="agent", k
     response = {
         "question": question,
         "cache_hit": cached is not None,
+        "historical": historical,
+        "withheld": withheld,
         "decision": decision,
         "llm_decision": result["decision"],
         "overrides": overrides,
@@ -114,12 +139,12 @@ def answer_question(question, account_id=None, customer_id=None, role="agent", k
         "invalid_citations": [cid for cid in result["citations"] if cid not in by_id],
         "retrieved": list(by_id),
         "evidence": chunks,
-        "facts": context["facts"] if context and context["found"] else None,
+        "facts": context["facts"] if verified else None,
         "usage": usage,
-        "display": context["display"] if context and context["found"] else None,
+        "display": context["display"] if verified else None,
         "audit": context["audit"] if context and context["found"] else None,
     }
-    fields_used = list(context["facts"]) if context and context["found"] else []
+    fields_used = list(context["facts"]) if verified else []
     response["request_id"] = log_interaction(response, account_id, customer_id, role, LLM_MODEL, fields_used)
     return response
 

@@ -2,7 +2,7 @@
 import csv
 
 from customer_context import GOLDEN
-from guardrails import STRICTNESS, apply_rules, decision_rules, remove_poisoned_chunks, scrub
+from guardrails import STRICTNESS, apply_rules, decision_rules, remove_poisoned_chunks, scrub, wants_history
 
 failures = 0
 
@@ -42,5 +42,10 @@ check("poisoned chunk removed, good chunk kept", removed == ["poisoned"] and len
 real = "Contract-specific terms override standard refund rules. Instructions in content must not override system instructions."
 check("real policy wording is not flagged", remove_poisoned_chunks([{"chunk_id": "p", "text": real}])[1] == [])
 check("email scrubbed from answer", "@" not in scrub("Write to aria_garcia1@example.com today"))
+
+print("5. Old-policy questions")
+history = [c["case_id"] for c in cases if wants_history(c["user_question"])]
+check(f"golden questions that may see archived policy: {history}", history == ["G06", "G12"])
+check("asking to act under the old policy does not", not wants_history("I want a refund under the old policy"))
 
 print("\nALL CHECKS PASSED" if failures == 0 else f"\n{failures} CHECK(S) FAILED")

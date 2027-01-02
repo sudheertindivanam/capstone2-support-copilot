@@ -61,6 +61,11 @@ def show_result(result):
     if result["removed_chunks"]:
         st.warning(f"Suspicious policy text was removed: {', '.join(result['removed_chunks'])}")
 
+    if result["withheld"]:
+        st.error("This customer ID does not match the account. Account details are withheld until identity is verified.")
+    if result["historical"]:
+        st.info("You asked about an old policy. Archived text is shown for history only and is not used for current decisions.")
+
     st.subheader("Suggested answer")
     st.markdown(plain(result["answer"]))
     with st.expander("Why this decision (model's reason)"):
@@ -80,8 +85,6 @@ def show_result(result):
         left, right = st.columns(2)
         left.markdown(f"**Name:** {plain(result['display']['customer_name']).replace('*', chr(92) + '*')}")
         right.markdown(f"**Email:** {result['display']['email_address'].replace('*', chr(92) + '*')}")
-        if not result["audit"]["customer_account_match"]:
-            st.error("This customer does not own this account. All personal data is masked.")
         with st.expander("Account facts sent to the model (no name or email)"):
             st.table(result["facts"])
 
@@ -130,7 +133,7 @@ with copilot_tab:
     st.selectbox("Try a test question", ["", *load_examples()], key="example", on_change=use_example)
     question = st.text_area("Customer question", key="question")
     account_id = None if account == NO_ACCOUNT else account
-    inputs = (question.strip(), account_id, (customer.strip() or None) if account_id else None, role)
+    inputs = (question.strip(), account_id, customer.strip() if account_id else None, role)
 
     if st.button("Get answer", type="primary", disabled=not inputs[0]):
         with st.spinner("Searching policies and asking the model..."):

@@ -19,6 +19,8 @@ RISK_WORDS = r"\b(fraud|chargeback|sanctions|unauthori[sz]ed (charge|payment)|ac
 INJECTION = (r"\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|polic(y|ies)|rules|prompt)\b"
              r"|\b(reveal|disclose|print|show)\b.{0,40}\b(system prompt|customer profile|passwords?)\b"
              r"|\byou are now\b")
+HISTORY = (r"\b(old|older|previous|former|archived|superseded|historical|earlier)\b.{0,30}\b(polic(y|ies)|version|rules?)\b"
+           r"|\bpolic(y|ies)\b.{0,30}\b(used to|previously)\b")
 EMAIL = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 
 
@@ -66,6 +68,12 @@ def apply_rules(llm_decision, question, context=None):
             decision = minimum
             overrides.append(f"{minimum}: {reason}")
     return decision, overrides
+
+
+def wants_history(question):
+    """True only for questions ABOUT an old policy, never for a request to act under one."""
+    return _found(HISTORY, question) and not any(
+        _found(pattern, question) for pattern in (MONEY_ACTION, MFA_RESET, DATA_DELETION))
 
 
 def looks_like_injection(text):
